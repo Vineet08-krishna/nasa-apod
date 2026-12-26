@@ -16,6 +16,7 @@
     --serif:Georgia,"Times New Roman",serif;
   }
   *{box-sizing:border-box}
+  [hidden]{display:none !important} /* author display rules (e.g. .hero grid) must not override hidden */
   html{scroll-behavior:smooth}
   body{
     margin:0; font-family:var(--font); color:var(--text); background:var(--bg);
@@ -561,8 +562,8 @@ function refreshKeyStatus(){
 }
 
 /* ---------------- fetching ---------------- */
-function apodError(code, message){
-  var e = new Error(message); e.code = code; return e;
+function apodError(code, message, definitive){
+  var e = new Error(message); e.code = code; e.def = !!definitive; return e;
 }
 async function tryProxy(iso, force){
   if(location.protocol !== "http:" && location.protocol !== "https:") throw apodError("skip","not-http");
@@ -570,7 +571,10 @@ async function tryProxy(iso, force){
   var res = await timeoutFetch(url, 8000, {cache:"no-store"});
   var body = null;
   try{ body = await res.json(); }catch(e){}
-  if(res.status === 404) throw apodError(404, "no_apod_for_date");
+  /* Only OUR proxy may declare "no APOD for this date". On static hosting
+   * (e.g. GitHub Pages) /api/apod is a plain HTML 404 page - that just means
+   * "no proxy here", so fall through to the direct NASA endpoint. */
+  if(res.status === 404 && body && body.error === "no_apod_for_date") throw apodError(404, "no_apod_for_date", true);
   if(!res.ok || !body || !body.date) throw apodError(res.status || "proxy", "proxy failed");
   body._cacheStatus = res.headers.get("X-Cache") || "";
   return body;
@@ -578,7 +582,12 @@ async function tryProxy(iso, force){
 async function tryScience(iso){
   var url = "https://science.nasa.gov/wp-json/wp/v2/apod-basic/" + isoToYYMMDD(iso);
   var res = await timeoutFetch(url, 10000, {headers:{"Accept":"application/json"}});
-  if(res.status === 404) throw apodError(404, "no_apod_for_date");
+  if(res.status === 404){
+    var nb = null;
+    try{ nb = await res.json(); }catch(e){}
+    if(nb && (nb.code === "apod_basic_not_found" || (nb.data && nb.data.status === 404))) throw apodError(404, "no_apod_for_date", true);
+    throw apodError(404, "science endpoint HTTP 404");
+  }
   if(!res.ok) throw apodError(res.status, "science endpoint HTTP " + res.status);
   var d = await res.json();
   if(Array.isArray(d)) d = d[0];
@@ -607,12 +616,12 @@ async function fetchApod(iso, force){
     var via = await tryProxy(iso, force);
     cachePut(iso, via);
     return {data: via, origin: via._cacheStatus === "HIT" ? "proxy-cache" : (via._cacheStatus === "STALE" ? "proxy-stale" : "proxy")};
-  }catch(e){ lastErr = e; if(e.code === 404) throw e; }
+  }catch(e){ lastErr = e; if(e && e.def) throw e; }
   try{
     var sci = await tryScience(iso);
     cachePut(iso, sci);
     return {data: sci, origin: "science"};
-  }catch(e){ lastErr = e; if(e.code === 404) throw e; }
+  }catch(e){ lastErr = e; if(e && e.def) throw e; }
   try{
     var cla = await tryClassic(iso);
     cachePut(iso, cla);
@@ -625,6 +634,7 @@ async function fetchApod(iso, force){
 /* ---------------- UI state ---------------- */
 var currentISO = null;
 var latestKnownISO = null;
+var loadToken = 0; /* increments per loadDate: stale async results are ignored */
 
 function setStatus(kind, text){
   var pill = $("statusPill");
@@ -796,6 +806,7 @@ async function loadDate(iso, force){
   if(!validISO(iso)) iso = todayISO();
   if(iso < APOD_START) iso = APOD_START;
   if(iso > todayISO()) iso = todayISO();
+  var token = ++loadToken;
   currentISO = iso;
   updateNavButtons(iso);
   $("content").hidden = true;
@@ -804,20 +815,24 @@ async function loadDate(iso, force){
   setStatus("loading", "Loading " + iso + "…");
   try{
     var r = await fetchApod(iso, !!force);
+    if(token !== loadToken) return; /* a newer load superseded this one */
     render(r.data, r.origin);
     loadGallery(r.data.date);
   }catch(e){
+    if(token !== loadToken) return;
     // If "today" simply isn't out yet, step back to the latest available day.
-    if(e && e.code === 404 && iso === todayISO() && daysBetween(APOD_START, iso) > 0){
+    if(e && e.code === 404 && e.def && iso === todayISO() && daysBetween(APOD_START, iso) > 0){
       var prev = addDaysISO(iso, -1);
       try{
         var r2 = await fetchApod(prev, false);
+        if(token !== loadToken) return;
         render(r2.data, r2.origin);
         showNotice("Today&rsquo;s picture hasn&rsquo;t been published yet, so here is the latest available — <strong>" + esc(fmtDate(r2.data.date)) + "</strong>.", "info");
         loadGallery(r2.data.date);
         return;
       }catch(e2){ /* fall through to the error box below */ }
     }
+    if(token !== loadToken) return;
     renderError(iso, e);
     loadGallery(iso);
   }
@@ -875,7 +890,7 @@ $("retryBtn").addEventListener("click", function(){ if(currentISO) loadDate(curr
 $("errorPrevBtn").addEventListener("click", function(){ if(currentISO) loadDate(addDaysISO(currentISO,-1), false); });
 $("errorSampleBtn").addEventListener("click", function(){
   var s = SAMPLES[todayISO()];
-  if(s){ render(s, "sample"); loadGallery(s.date); }
+  if(s){ loadToken++; render(s, "sample"); loadGallery(s.date); }
 });
 $("moreBtn").addEventListener("click", function(){
   var expl = $("explEl");
