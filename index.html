@@ -1,0 +1,975 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NASA APOD — Astronomy Picture of the Day</title>
+<meta name="description" content="NASA Astronomy Picture of the Day, fetched live from science.nasa.gov with caching and fallbacks — no API key required.">
+<style>
+  :root{
+    color-scheme: dark;
+    --bg:#05070f; --panel:rgba(13,18,36,.78); --panel2:rgba(255,255,255,.06);
+    --line:rgba(148,184,255,.18); --text:#e8eefc; --muted:#9fb0cf; --faint:#7c8dab;
+    --accent:#7dd3fc; --accent2:#fbbf24; --ok:#34d399; --warn:#fbbf24; --bad:#f87171;
+    --radius:18px;
+    --font:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+    --serif:Georgia,"Times New Roman",serif;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0; font-family:var(--font); color:var(--text); background:var(--bg);
+    min-height:100vh; line-height:1.55;
+  }
+  #stars{position:fixed; inset:0; width:100%; height:100%; z-index:-2; background:#05070f}
+  .nebula{
+    position:fixed; inset:0; z-index:-1; pointer-events:none;
+    background:
+      radial-gradient(900px 520px at 12% -5%, rgba(56,89,199,.35), transparent 60%),
+      radial-gradient(800px 500px at 95% 10%, rgba(147,51,234,.22), transparent 60%),
+      radial-gradient(1000px 700px at 50% 115%, rgba(14,116,144,.25), transparent 65%);
+  }
+  a{color:var(--accent)}
+  button{font-family:inherit; cursor:pointer}
+  :focus-visible{outline:2px solid var(--accent); outline-offset:2px; border-radius:8px}
+
+  header.top{
+    display:flex; align-items:center; gap:14px; flex-wrap:wrap;
+    padding:20px clamp(16px,4vw,44px) 6px; max-width:1180px; margin:0 auto;
+  }
+  .logo{
+    width:46px; height:46px; border-radius:50%; flex:0 0 auto; position:relative;
+    background:radial-gradient(circle at 35% 35%, #1e3a8a, #0b1026 70%);
+    box-shadow:inset 0 0 0 2px rgba(125,211,252,.5), 0 0 22px rgba(56,130,246,.35);
+  }
+  .logo::before{content:""; position:absolute; left:11px; top:13px; width:20px; height:20px; border-radius:50%; border:3px solid var(--accent); transform:rotate(-18deg) scaleY(.55)}
+  .logo::after{content:""; position:absolute; right:10px; top:11px; width:5px; height:5px; border-radius:50%; background:#fff; box-shadow:-9px 12px 0 -1px #fff, 4px 20px 0 -2px #fde68a}
+  .brand h1{font-size:clamp(20px,3vw,27px); margin:0; letter-spacing:.02em; font-weight:800}
+  .brand p{margin:2px 0 0; color:var(--muted); font-size:13.5px}
+  .brand p code{color:var(--accent); font-size:12px}
+  .topright{margin-left:auto; display:flex; gap:10px; align-items:center; flex-wrap:wrap}
+  .pill{
+    display:inline-flex; align-items:center; gap:8px; font-size:12.5px; font-weight:700;
+    padding:7px 12px; border-radius:999px; border:1px solid var(--line); background:var(--panel);
+  }
+  .pill .dot{width:8px; height:8px; border-radius:50%; background:var(--ok); box-shadow:0 0 10px var(--ok)}
+  .pill.cached .dot{background:var(--accent); box-shadow:0 0 10px var(--accent)}
+  .pill.sample .dot{background:var(--warn); box-shadow:0 0 10px var(--warn)}
+  .pill.error .dot{background:var(--bad); box-shadow:0 0 10px var(--bad)}
+  .pill.loading .dot{background:var(--warn); box-shadow:0 0 10px var(--warn); animation:pulse 1s infinite}
+  @keyframes pulse{50%{opacity:.3}}
+
+  main{max-width:1180px; margin:0 auto; padding:14px clamp(16px,4vw,44px) 30px}
+
+  .controls{
+    display:flex; gap:9px; align-items:center; flex-wrap:wrap;
+    padding:12px; border:1px solid var(--line); border-radius:var(--radius);
+    background:var(--panel); backdrop-filter:blur(10px);
+    position:sticky; top:10px; z-index:20;
+  }
+  .btn{
+    appearance:none; border:1px solid var(--line); background:var(--panel2); color:var(--text);
+    padding:9px 14px; border-radius:12px; font-size:14px; font-weight:650;
+    transition:transform .08s ease, background .15s ease, border-color .15s ease;
+  }
+  .btn:hover{background:rgba(125,211,252,.14); border-color:rgba(125,211,252,.45)}
+  .btn:active{transform:translateY(1px)}
+  .btn.primary{background:linear-gradient(135deg,#2563eb,#0891b2); border-color:transparent; color:#fff}
+  .btn.primary:hover{filter:brightness(1.12)}
+  .btn[disabled]{opacity:.38; cursor:not-allowed}
+  .btn.ghost{background:transparent}
+  .controls .spacer{flex:1}
+  input[type="date"]{
+    background:#0a0f22; color:var(--text); border:1px solid var(--line); border-radius:12px;
+    padding:9px 12px; font-size:14.5px; font-family:inherit; min-width:168px;
+  }
+  .hint{font-size:12px; color:var(--faint)}
+  kbd{background:#0a0f22; border:1px solid var(--line); border-bottom-width:2px; padding:0 5px; border-radius:5px; font-size:11px}
+
+  .notice{
+    margin-top:14px; padding:13px 16px; border-radius:14px; font-size:14px;
+    border:1px solid rgba(251,191,36,.45); background:rgba(251,191,36,.10); color:#fde68a;
+  }
+  .notice.info{border-color:rgba(125,211,252,.45); background:rgba(125,211,252,.10); color:#bae6fd}
+  .notice.bad{border-color:rgba(248,113,113,.5); background:rgba(248,113,113,.10); color:#fecaca}
+  .notice[hidden]{display:none}
+  .notice a{color:inherit; font-weight:700}
+
+  .card{
+    margin-top:16px; border:1px solid var(--line); border-radius:calc(var(--radius) + 6px);
+    background:var(--panel); backdrop-filter:blur(12px); overflow:hidden;
+    box-shadow:0 24px 60px rgba(0,0,0,.45);
+  }
+  .hero{display:grid; grid-template-columns:minmax(0,1.35fr) minmax(0,1fr)}
+  @media (max-width:920px){ .hero{grid-template-columns:1fr} }
+  figure.media{margin:0; background:#02040a; min-height:300px; display:flex; flex-direction:column}
+  .media-frame{position:relative; flex:1; display:flex; align-items:center; justify-content:center; min-height:300px}
+  .media-frame img{width:100%; height:100%; max-height:640px; object-fit:contain; display:block; background:#02040a}
+  .media-frame iframe{width:100%; aspect-ratio:16/9; max-height:640px; border:0; background:#000}
+  .media-frame .watch{
+    align-self:center; text-align:center; color:var(--text); text-decoration:none; padding:26px;
+  }
+  .media figcaption{padding:10px 16px; font-size:12.5px; color:var(--muted); border-top:1px solid var(--line)}
+  .article{padding:26px clamp(18px,3vw,34px) 24px}
+  .eyebrow{display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:10px}
+  .badge{font-size:11.5px; font-weight:800; letter-spacing:.06em; text-transform:uppercase;
+    padding:4px 9px; border-radius:999px; border:1px solid var(--line); background:var(--panel2); color:var(--muted)}
+  .badge.dateb{color:var(--accent2); border-color:rgba(251,191,36,.4)}
+  .badge.vidb{color:#f9a8d4; border-color:rgba(249,168,212,.4)}
+  h2.title{font-family:var(--serif); font-size:clamp(24px,3.4vw,34px); line-height:1.18; margin:0 0 14px; font-weight:700}
+  .prose{font-size:15.5px; color:#dbe6fb}
+  .prose a{word-break:break-word}
+  .prose.clamped{display:-webkit-box; -webkit-line-clamp:7; -webkit-box-orient:vertical; overflow:hidden}
+  .more{background:none; border:0; color:var(--accent); font-weight:750; padding:6px 0; font-size:14px}
+  .credit{margin-top:14px; font-size:12.5px; color:var(--faint)}
+  .credit a{color:var(--muted)}
+  .actions{display:flex; gap:9px; flex-wrap:wrap; margin-top:18px}
+  .actions a.btn{text-decoration:none; display:inline-flex; align-items:center}
+  .hidden{display:none !important}
+
+  .skeleton{padding:34px; min-height:420px}
+  .sk{border-radius:14px; background:linear-gradient(100deg,rgba(255,255,255,.05) 40%,rgba(255,255,255,.12) 50%,rgba(255,255,255,.05) 60%); background-size:200% 100%; animation:shimmer 1.3s infinite}
+  @keyframes shimmer{to{background-position:-200% 0}}
+  .sk.big{height:360px; margin-bottom:18px}
+  .sk.line{height:16px; margin:10px 0}
+  .sk.line.short{width:45%}
+
+  .errorbox{padding:34px clamp(18px,4vw,40px); text-align:left}
+  .errorbox h2{margin:0 0 10px; font-size:22px}
+  .errorbox p{color:var(--muted); max-width:68ch}
+  .errorbox .actions{margin-top:20px}
+  .errorbox code{background:#0a0f22; padding:1px 6px; border-radius:6px; color:var(--accent)}
+
+  .panel{
+    margin-top:16px; border:1px solid var(--line); border-radius:var(--radius);
+    background:var(--panel); padding:20px clamp(16px,3vw,28px);
+  }
+  .panel h2{margin:0 0 8px; font-size:18px}
+  .panel p{color:var(--muted); font-size:14px; max-width:78ch}
+  .panel ol{color:var(--muted); font-size:14px; max-width:78ch}
+  .keyrow{display:flex; gap:9px; flex-wrap:wrap; margin-top:12px}
+  .keyrow input{
+    flex:1 1 280px; background:#0a0f22; color:var(--text); border:1px solid var(--line);
+    border-radius:12px; padding:10px 13px; font-size:14px; font-family:ui-monospace,Menlo,Consolas,monospace;
+  }
+  .keystatus{font-size:13px; margin-top:10px; color:var(--ok)}
+  .keystatus.warn{color:var(--warn)}
+  .small{font-size:12.5px; color:var(--faint)}
+
+  .galleryhead{display:flex; align-items:baseline; gap:12px; margin:30px 2px 12px; flex-wrap:wrap}
+  .galleryhead h2{margin:0; font-size:19px}
+  .galleryhead p{margin:0; color:var(--faint); font-size:13px}
+  .grid{display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:14px}
+  .gcard{
+    border:1px solid var(--line); border-radius:16px; overflow:hidden; background:var(--panel);
+    text-align:left; color:var(--text); padding:0; transition:transform .12s ease, border-color .15s ease;
+  }
+  .gcard:hover{transform:translateY(-3px); border-color:rgba(125,211,252,.5)}
+  .gcard .thumb{aspect-ratio:4/3; background:#02040a; position:relative; overflow:hidden}
+  .gcard .thumb img{width:100%; height:100%; object-fit:cover; display:block}
+  .gcard .play{
+    position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+    font-size:30px; color:#fff; text-shadow:0 2px 14px #000; background:rgba(0,0,0,.25);
+  }
+  .gcard .meta{padding:10px 13px 13px}
+  .gcard .d{font-size:11.5px; font-weight:800; letter-spacing:.05em; color:var(--accent2); text-transform:uppercase}
+  .gcard .t{font-size:13.5px; font-weight:650; line-height:1.35; margin-top:3px;
+    display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden}
+
+  footer{max-width:1180px; margin:0 auto; padding:6px clamp(16px,4vw,44px) 34px; color:var(--faint); font-size:12.5px}
+  footer a{color:var(--muted)}
+
+  #toast{
+    position:fixed; left:50%; bottom:22px; transform:translate(-50%,80px); z-index:50;
+    background:#0d152e; border:1px solid rgba(125,211,252,.5); color:var(--text);
+    padding:11px 18px; border-radius:999px; font-size:14px; font-weight:700;
+    box-shadow:0 14px 40px rgba(0,0,0,.5); transition:transform .25s ease; max-width:92vw; text-align:center;
+  }
+  #toast.show{transform:translate(-50%,0)}
+  @media (prefers-reduced-motion: reduce){
+    html{scroll-behavior:auto}
+    .sk,.pill.loading .dot{animation:none}
+  }
+</style>
+</head>
+<body>
+<canvas id="stars" aria-hidden="true"></canvas>
+<div class="nebula" aria-hidden="true"></div>
+
+<header class="top">
+  <div class="logo" aria-hidden="true"></div>
+  <div class="brand">
+    <h1>Astronomy Picture of the Day</h1>
+    <p>NASA APOD &middot; live from <code>science.nasa.gov</code> &middot; no API key needed</p>
+  </div>
+  <div class="topright">
+    <span id="statusPill" class="pill loading"><span class="dot"></span><span id="statusText">Loading&hellip;</span></span>
+    <button id="keyBtn" class="btn ghost" type="button" aria-expanded="false" aria-controls="keyPanel">&#9881; API key <span class="hint">(optional)</span></button>
+  </div>
+</header>
+
+<main>
+  <section class="controls" aria-label="Date controls">
+    <button id="prevBtn" class="btn" type="button" title="Previous day (Left arrow)">&#9664; Prev</button>
+    <input type="date" id="dateInput" aria-label="Picture date" min="1995-06-16">
+    <button id="nextBtn" class="btn" type="button" title="Next day (Right arrow)">Next &#9654;</button>
+    <button id="todayBtn" class="btn" type="button" title="Today (T)">Today</button>
+    <button id="randomBtn" class="btn primary" type="button" title="Random picture (R)">&#127922; Random</button>
+    <span class="spacer"></span>
+    <span class="hint">Keys: <kbd>&larr;</kbd> <kbd>&rarr;</kbd> day &middot; <kbd>R</kbd> random &middot; <kbd>T</kbd> today</span>
+  </section>
+
+  <div id="notice" class="notice" hidden></div>
+
+  <section class="card" aria-live="polite">
+    <div id="loading" class="skeleton">
+      <div class="sk big"></div>
+      <div class="sk line short"></div>
+      <div class="sk line"></div>
+      <div class="sk line"></div>
+      <div class="sk line short"></div>
+    </div>
+
+    <div id="content" class="hero" hidden>
+      <figure class="media">
+        <div class="media-frame" id="mediaFrame"></div>
+        <figcaption id="altText"></figcaption>
+      </figure>
+      <article class="article">
+        <div class="eyebrow">
+          <span class="badge dateb" id="dateBadge"></span>
+          <span class="badge" id="mediaBadge"></span>
+          <span class="badge" id="sourceBadge"></span>
+        </div>
+        <h2 class="title" id="titleEl"></h2>
+        <div id="explEl" class="prose clamped"></div>
+        <button id="moreBtn" class="more" type="button">Read full explanation &#9662;</button>
+        <p class="credit" id="creditEl"></p>
+        <div class="actions">
+          <a id="hdLink" class="btn primary" href="#" target="_blank" rel="noopener">&#128302; View full resolution</a>
+          <a id="pageLink" class="btn" href="https://science.nasa.gov/apod/" target="_blank" rel="noopener">Open on NASA &#8599;</a>
+          <button id="copyBtn" class="btn" type="button">&#128279; Copy link</button>
+        </div>
+      </article>
+    </div>
+
+    <div id="errorBox" class="errorbox" hidden>
+      <h2 id="errorTitle">Could not load this picture</h2>
+      <p id="errorText"></p>
+      <div class="actions">
+        <button id="retryBtn" class="btn primary" type="button">&#8635; Retry</button>
+        <button id="errorPrevBtn" class="btn hidden" type="button">&#9664; Previous available day</button>
+        <button id="errorSampleBtn" class="btn hidden" type="button">Show today&rsquo;s cached picture</button>
+        <button id="errorKeyBtn" class="btn" type="button">&#9881; Add your own free key</button>
+        <a class="btn" href="https://api.nasa.gov/" target="_blank" rel="noopener">Get a free key at api.nasa.gov &#8599;</a>
+      </div>
+    </div>
+  </section>
+
+  <section id="keyPanel" class="panel" hidden>
+    <h2>Your own NASA API key <span class="hint">(optional &mdash; you don&rsquo;t need one for normal use)</span></h2>
+    <p>
+      This viewer now reads APOD from NASA&rsquo;s keyless <code>science.nasa.gov</code> endpoint and caches
+      every picture it fetches, so it no longer depends on the shared <code>DEMO_KEY</code> &mdash; that demo key
+      is limited to only <strong>30 requests/hour and 50/day per IP address</strong>, which is why you saw
+      &ldquo;Could not load (rate limit or offline)&rdquo;. A personal key is free and raises the classic
+      api.nasa.gov limit to <strong>1,000 requests/hour</strong>; it is used here only as an extra fallback.
+    </p>
+    <ol>
+      <li>Go to <a href="https://api.nasa.gov/" target="_blank" rel="noopener">api.nasa.gov</a> and sign up with your email (free, ~1 minute).</li>
+      <li>Copy the key NASA emails you.</li>
+      <li>Paste it below and save. It stays in <em>this browser only</em> (localStorage), is sent only to api.nasa.gov, and is never sent to this viewer&rsquo;s server.</li>
+    </ol>
+    <div class="keyrow">
+      <input id="keyInput" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your NASA API key here">
+      <button id="saveKeyBtn" class="btn primary" type="button">Save key</button>
+      <button id="removeKeyBtn" class="btn" type="button">Remove</button>
+    </div>
+    <p class="keystatus" id="keyStatus"></p>
+    <p class="small">Tip: never publish a personal key in public code or screenshots &mdash; treat it like a password.</p>
+  </section>
+
+  <div class="galleryhead">
+    <h2>Around this date</h2>
+    <p id="galleryNote">Loading the previous days&hellip;</p>
+  </div>
+  <section>
+    <div id="gallery" class="grid"></div>
+  </section>
+</main>
+
+<footer>
+  Data &amp; images courtesy of NASA / Science Mission Directorate (APOD archive since 1995-06-16).
+  Unofficial viewer for education; see the original at
+  <a href="https://science.nasa.gov/apod/" target="_blank" rel="noopener">science.nasa.gov/apod</a>.
+  Pictures shown while offline are clearly labelled &ldquo;cached sample&rdquo;.
+</footer>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+"use strict";
+/* ------------------------------------------------------------------ *
+ *  NASA APOD viewer
+ *  Fetch order for any date:
+ *    1. localStorage cache (past dates are immutable)
+ *    2. same-origin proxy  /api/apod?date=...  (server.py, disk-cached)
+ *    3. DIRECT  https://science.nasa.gov/wp-json/wp/v2/apod-basic/YYMMDD
+ *       (keyless, CORS-open - NASA's current APOD endpoint)
+ *    4. classic https://api.nasa.gov/planetary/apod?...&api_key=...
+ *       (your own key if saved, else DEMO_KEY) - extra fallback only
+ *    5. embedded cached samples captured 2026-12-26, so the page is
+ *       never blank when every endpoint is unreachable.
+ * ------------------------------------------------------------------ */
+var SAMPLES = {"2026-12-26": {"date": "2026-12-26", "title": "Starry Night by Jean-François Millet", "explanation_html": "<strong>Explanation:</strong> <a href=\"http://interactive.britishart.yale.edu/critique-of-reason/394/starry-night\">An atmospheric nocturnal landscape from around 1850</a>, this oil painting is the work of <a href=\"https://www.theartstory.org/artist/millet-jean-francois/\">French artist Jean-François Millet</a>.  It features a dramatic and <a href=\"https://en.wikipedia.org/wiki/Starry_Night_(Millet)#Composition\">astronomical dark night sky </a>with <a href=\"https://scixplorer.org/abs/1988JRASC..82..349B/abstract\">shooting stars</a>, also known as meteors, along with bright star Sirius in the constellation Canis Major on the left.  Stars of the belt and sword of Orion shine at the right above a landscape with a path through the faintly lit countryside.  <a href=\"https://m.xkcd.com/3338/\">The path leads</a> toward trees and a cart in silhouette on the horizon. Millet was raised in a farming family in Normandy and is known for his paintings of rural scenes and peasant life. His <em>Starry Night</em><a href=\"https://scixplorer.org/abs/1988JRASC..82..349B/abstract\"> </a>was painted after the artist moved to Barbizon, about 30 kilometers southeast of any 19th century <a href=\"https://nightsky.jpl.nasa.gov/news-display.cfm?News_ID=745\">light pollution</a> from Paris, the original <a href=\"https://www.guggenheim-bilbao.eus/en/did-you-know/paris-city-of-light\">City of Light</a>.  Millet wrote to his brother, \"If only you knew how beautiful the night is ... the calm and grandeur of it are so awesome that I find that I actually feel overwhelmed.\" Later, Dutch artist Vincent van Gogh, an admirer of Millet's work, <a href=\"https://science.nasa.gov/apod/?date=191023\">painted</a> two moving <a href=\"https://science.nasa.gov/apod/?date=260619\">starry nights</a>.<br><br><strong>Tomorrow's picture:</strong> meteor rain", "credit_html": "Digital reproduction:  <a href=\"https://artgallery.yale.edu/collections/objects/52945\">Yale University Art Gallery</a> - Text Acknowledgement:  Letty Bonnell", "alt": "Oil painting of a starry night sky in rural France.", "media_type": "image", "image_url": "https://assets.science.nasa.gov/content/dam/science/cds/apod/apod/2026/december/ag-obj-52945-001-pub-large.jpg", "hd_url": "https://assets.science.nasa.gov/content/dam/science/cds/apod/apod/2026/december/ag-obj-52945-001-pub-large.jpg", "thumbnail_url": "https://assets.science.nasa.gov/content/dam/science/cds/apod/apod/2026/december/ag-obj-52945-001-pub-large.jpg", "page_url": "https://science.nasa.gov/image-article/apod-2026-december-26-starry-night-by-jean-francois-millet/", "video_embed": null, "source": "science.nasa.gov"}, "2026-12-25": {"date": "2026-12-25", "title": "Star Forming Region S106: The Celestial Snow Angel", "explanation_html": "<strong>Explanation:</strong> How does an <a href=\"https://science.nasa.gov/image-article/apod-2026-may-19-ngc-2170-the-angel-nebula/\">angel</a> <a href=\"https://www.youtube.com/watch?v=x-b1-n7hYAk&amp;t=349s\">get its wings</a>? In this case, it all starts with a star. The <a href=\"https://chandra.si.edu/photo/2026/winter/more.html#:~:text=4,Snow%20Angel\">featured image</a> shows a <a href=\"https://science.nasa.gov/asset/hubble/3d-look-at-a-star-forming-region/\">star forming region</a> called <a href=\"https://science.nasa.gov/image-article/apod-2026-october-2-the-complete-sharpless-catalog-313-nebulae/\">Sharpless</a> 2-106 (<a href=\"https://science.nasa.gov/image-article/apod-2020-march-25-star-forming-region-s106/\">S106</a>), observed in <a href=\"https://science.nasa.gov/ems/09_visiblelight/\">visible light</a> by <a href=\"https://www.nasa.gov/\">NASA</a>’s <a href=\"https://science.nasa.gov/mission/hubble/\">Hubble Space Telescope</a> and the <a href=\"https://subarutelescope.org/en/\">Subaru Telescope</a> in <a href=\"https://science.nasa.gov/earth/earth-observatory/hawaiian-islands/\">Hawaii</a> (shown in red, brown, and blue). The purple dots are <a href=\"https://science.nasa.gov/ems/11_xrays/\">X-ray</a> sources observed with NASA's <a href=\"https://science.nasa.gov/mission/chandra/\">Chandra X-ray Observatory</a>. At the center there is a massive, hot star called <a href=\"https://subarutelescope.org/old/Pressrelease/2001/02/13/index.html\">IRS4 (Infrared Source 4)</a>. It has about 20 times the mass of our sun, lies at a distance of approximately 2000 <a href=\"https://science.nasa.gov/exoplanets/what-is-a-light-year/\">light-years</a> from Earth and it is estimated to be only about 100,000 years old. IRS4 will eventually go supernova and <a href=\"https://academic.oup.com/mnras/article/499/3/3214/5917424\">turn into a neutron star or a black hole</a>. For now, the <a href=\"https://science.nasa.gov/ems/10_ultravioletwaves/\">ultraviolet light</a> of this star <a href=\"https://en.wikipedia.org/wiki/Ionization\">ionizes</a> the gas around it, which shines as an <a href=\"https://science.nasa.gov/universe/stories/quick-reads/decoding-nebulae/\">emission nebula</a>, shaping the <a href=\"https://www.historytoday.com/archive/history-matters/how-angels-found-their-wings\">wings</a> of the Celestial Snow Angel. <br><br><strong>Tomorrow's image:</strong> nuit étoilée", "credit_html": "X-ray: <a href=\"https://www.nasa.gov/\">NASA</a>/<a href=\"https://science.nasa.gov/mission/chandra/\">CXC</a>/<a href=\"https://sao.si.edu/\">SAO</a>; Optical/Infrared: <a href=\"https://www.nasa.gov/\">NASA</a>/<a href=\"https://www.esa.int/\">ESA</a>/<a href=\"https://www.stsci.edu/\">STScI</a>/<a href=\"https://science.nasa.gov/mission/hubble/\">HST</a>, <a href=\"https://www.nao.ac.jp/en/\">NAOJ</a>/<a href=\"https://www.maunakeaobservatories.org/\">Mauna Kea</a>/<a href=\"https://subarutelescope.org/en/\">Subaru</a>; Image Processing: <a href=\"https://www.nasa.gov/\">NASA</a>/<a href=\"https://science.nasa.gov/mission/chandra/\">CXC</a>/<a href=\"https://sao.si.edu/\">SAO</a>/<a href=\"https://www.cfa.harvard.edu/people/lisa-frattare\">L. Frattare</a>", "alt": "A nebula resembling the wings of a snow angel occupies the center of the image, that also shows scattered purple dots on a dark background of stars.", "media_type": "image", "image_url": "https://assets.science.nasa.gov/content/dam/science/cds/apod/apod/2026/december/winter_sh2106.jpg", "hd_url": "https://assets.science.nasa.gov/content/dam/science/cds/apod/apod/2026/december/winter_sh2106.jpg", "thumbnail_url": "https://assets.science.nasa.gov/content/dam/science/cds/apod/apod/2026/december/winter_sh2106.jpg", "page_url": "https://science.nasa.gov/image-article/apod-2026-december-25-star-forming-region-s106-the-celestial-snow-angel/", "video_embed": null, "source": "science.nasa.gov"}, "2026-12-24": {"date": "2026-12-24", "title": "A Christmas Tree Star Cluster in X-Rays", "explanation_html": "<strong>Explanation:</strong> Many lights on the Christmas Tree Star Cluster shine in <a href=\"https://science.nasa.gov/ems/11_xrays/\">X-rays</a>. The <a href=\"https://chandra.si.edu/photo/2026/winter/more.html#:~:text=3,Christmas%20Tree%20Nebula\">featured image</a> shows in <a href=\"https://science.nasa.gov/ems/04_energytoimage/\">false color</a> - green, in this case -  interstellar gas and dust of the star forming region <a href=\"https://science.nasa.gov/image-article/apod-2025-december-25-unicorn-fox-fur-and-christmas-tree/\">NGC 2264</a>, in the constellation of <a href=\"https://noirlab.edu/public/education/constellations/monoceros/\">Monoceros</a>, the <a href=\"https://images.unsplash.com/photo-1585544313985-f84aac5abf7b\">Unicorn</a>.  The colorful ornaments on the tree are <a href=\"https://science.nasa.gov/image-article/apod-2016-december-24-fox-fur-a-unicorn-and-a-christmas-tree/\">young stars</a> with ages from about one to five million years that were observed with <a href=\"https://www.nasa.gov/\">NASA</a>'s <a href=\"https://science.nasa.gov/mission/chandra/\">Chandra X-ray Observatory</a>. (For a comparison, our Sun is about <a href=\"https://science.nasa.gov/sun/facts/\">4.5 billion years old</a>.) The more massive and hotter a <a href=\"https://science.nasa.gov/universe/stars/types/\">star</a> is, the faster it evolves. Among the young stars in <a href=\"https://science.nasa.gov/image-article/apod-2024-december-24-fox-fur-cone-and-christmas-tree/\">NGC 2264</a>, there are <a href=\"https://lco.global/spacebook/stars/types-stars/\">B-type stars</a> hotter than <a href=\"https://www.astroleague.org/stellar-classifications/\">10 thousand kelvins</a>. Some of them <a href=\"https://en.wikipedia.org/wiki/Asteroseismology\">change their brightness</a> periodically over a few days in a pattern that can provide <a href=\"https://academic.oup.com/mnras/article/551/4/stag1572/8767113\">information</a> about their internal composition or <a href=\"https://science.nasa.gov/image-article/apod-2025-december-5-the-bipolar-jets-of-kx-andromedae/\">accretion from a companion star</a>. These brightness variations can be detected by telescopes, but they are too subtle and slow to make for good blinking holiday lights.<br><br><strong>Important Note:</strong> Yesterday's APOD has been updated to correctly attribute the work to <a href=\"https://app.astrobin.com/u/kalecgos\">Kalecgos He</a>, <a href=\"https://app.astrobin.com/u/Myasuka\">Moqi Wang</a>, and <a href=\"https://app.astrobin.com/u/Awaytothestars1\">Venturing into the Stars</a>.<br><strong>Tomorrow's image:</strong> a snow angel", "credit_html": "X-ray: <a href=\"https://www.nasa.gov/\">NASA</a>/<a href=\"https://science.nasa.gov/mission/chandra/\">CXC</a>/<a href=\"https://sao.si.edu/\">SAO</a>; Optical: <a href=\"https://app.astrobin.com/u/Pegasus55\">B. Meincke</a>; Image Processing: <a href=\"https://www.nasa.gov/\">NASA</a>/<a href=\"https://science.nasa.gov/mission/chandra/\">CXC</a>/<a href=\"https://sao.si.edu/\">SAO</a>/<a href=\"https://www.cfa.harvard.edu/people/lisa-frattare\">L. Frattare</a>", "alt": "A green nebula in the shape of a Christmas tree with colorful dots is shown in front of a dark background of stars.", "media_type": "image", "image_url": "https://assets.science.nasa.gov/content/dam/science/cds/apod/apod/2026/december/winter_ngc2264.jpg", "hd_url": "https://assets.science.nasa.gov/content/dam/science/cds/apod/apod/2026/december/winter_ngc2264.jpg", "thumbnail_url": "https://assets.science.nasa.gov/content/dam/science/cds/apod/apod/2026/december/winter_ngc2264.jpg", "page_url": "https://science.nasa.gov/image-article/apod-2026-december-24-a-christmas-tree-star-cluster-in-x-rays/", "video_embed": null, "source": "science.nasa.gov"}, "2026-12-22": {"date": "2026-12-22", "title": "Stars Dance and Sing with Gaia", "explanation_html": "<strong>Explanation:</strong> How do stars move across the sky? <a href=\"https://www.esa.int/missions/about-us/directorates/science/gaia\">ESA’s Gaia mission</a> tracked the sky positions of billions of celestial objects over its 11-year mission. <a href=\"https://www.esa.int/media/about-us/directorates/science/gaia/gaia-sees-and-hears-stars-dancing-across-the-sky\">Today’s video</a> shows the motion of 8000 randomly selected stars from 2014 to 2020. Two things determine their dance across the sky: 1) <a href=\"https://www.esa.int/articles/about-us/directorates/science/gaia/proper-motion\">proper motion</a> is a star’s movement across the sky due to its true path through the <a href=\"https://science.nasa.gov/image-article/apod-2018-april-27-gaias-milky-way/\">Milky Way</a>, and 2) <a href=\"https://www.esa.int/articles/about-us/directorates/science/gaia/parallax\">parallax</a> is the apparent “twirl” caused by Gaia and <a href=\"https://science.nasa.gov/image-article/apod-2026-april-8-earthset/\">Earth</a> circling the <a href=\"https://science.nasa.gov/image-article/apod-2025-january-4-welcome-to-perihelion/\">Sun</a>. Imagine riding a carousel and looking at a donut sign. That sign would appear to move left and right against the distant trees as you spin. That’s <a href=\"https://lco.global/spacebook/distance/parallax-and-distance-measurement/\">parallax</a>! The actual motion of these stars is tiny — like watching a smartphone from 1,000 km (621 miles) away — and has been amplified over 100,000 times for this video. For the 100 brightest stars, parallax is captured by slow audio pulses, and proper motion by chord loudness.<br><br><strong>Tomorrow's picture:</strong> a big bubble", "credit_html": "<a href=\"https://www.esa.int/terms-and-conditions/terms-and-conditions-for-images-and-videos\">ESA/Gaia/DPAC</a>; Animation and sonification by Valentin Reichel, background visual created by A. Moitinho.", "alt": "The plane of the Milky Way cuts across the image, with clouds of dust obscuring the bright center. Dots speckle the foreground, representing stars. The size of each dot corresponds to the star&#039;s brightness. The line behind the dot corresponds to the star&#039;s motion. Many stars appear to twirl across the sky, creating squiggles.", "media_type": "video", "image_url": null, "hd_url": "https://assets.science.nasa.gov/content/dam/science/cds/apod/apod/2026/december/gaia-frame.png", "thumbnail_url": "https://assets.science.nasa.gov/content/dam/science/cds/apod/apod/2026/december/gaia-frame.png", "page_url": "https://science.nasa.gov/image-article/apod-2026-december-22-stars-dance-and-sing-with-gaia/", "video_embed": "https://www.youtube.com/embed/_3pqiS2mtrI?rel=0", "source": "science.nasa.gov"}};
+var APOD_START = "1995-06-16";
+var KEY_STORAGE = "nasa_apod_user_key";
+var CACHE_PREFIX = "apod_cache_v3:"; /* v3: v2 cached placeholder images for old dates - discard */
+
+/* ---------------- helpers ---------------- */
+function $(id){ return document.getElementById(id); }
+function pad(n){ return (n < 10 ? "0" : "") + n; }
+function toISO(d){ return d.getFullYear() + "-" + pad(d.getMonth()+1) + "-" + pad(d.getDate()); }
+function todayISO(){ return toISO(new Date()); }
+function parseISO(iso){ var p = iso.split("-"); return new Date(Date.UTC(+p[0], +p[1]-1, +p[2], 12)); }
+function addDaysISO(iso, delta){
+  var d = parseISO(iso); d.setUTCDate(d.getUTCDate() + delta); return toISODateUTC(d);
+}
+function toISODateUTC(d){
+  return d.getUTCFullYear() + "-" + pad(d.getUTCMonth()+1) + "-" + pad(d.getUTCDate());
+}
+function isoToYYMMDD(iso){ return iso.slice(2,4) + iso.slice(5,7) + iso.slice(8,10); }
+function validISO(s){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(s || "")) return false;
+  var d = parseISO(s);
+  return toISODateUTC(d) === s;
+}
+function daysBetween(aISO, bISO){ // b - a, in days
+  return Math.round((parseISO(bISO) - parseISO(aISO)) / 86400000);
+}
+function fmtDate(iso){
+  try{
+    return parseISO(iso).toLocaleDateString("en-IN", {weekday:"long", day:"numeric", month:"long", year:"numeric", timeZone:"UTC"});
+  }catch(e){ return iso; }
+}
+function esc(s){
+  return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){
+    return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
+  });
+}
+function sanitizeHtml(htmlStr){
+  var tpl = document.createElement("template");
+  tpl.innerHTML = htmlStr || "";
+  var nodes = tpl.content.querySelectorAll("script,style,iframe,object,embed,form,input,button");
+  nodes.forEach(function(n){ n.remove(); });
+  tpl.content.querySelectorAll("*").forEach(function(el){
+    Array.prototype.slice.call(el.attributes).forEach(function(a){
+      var name = a.name.toLowerCase(), val = a.value || "";
+      if(name.indexOf("on") === 0) el.removeAttribute(a.name);
+      else if((name === "href" || name === "src") && /^\s*(javascript|data:text\/html|vbscript):/i.test(val)) el.removeAttribute(a.name);
+      else if(name === "style") el.removeAttribute(a.name);
+    });
+    if(el.tagName === "A"){ el.setAttribute("target","_blank"); el.setAttribute("rel","noopener noreferrer"); }
+  });
+  return tpl.innerHTML;
+}
+function stripExplLabel(htmlStr){
+  return String(htmlStr || "").replace(/^\s*<strong>\s*Explanation:\s*<\/strong>\s*/i, "");
+}
+function timeoutFetch(url, ms, opts){
+  var ctrl = new AbortController();
+  var t = setTimeout(function(){ ctrl.abort(); }, ms);
+  var o = Object.assign({}, opts || {}, {signal: ctrl.signal});
+  return fetch(url, o).finally(function(){ clearTimeout(t); });
+}
+var toastTimer = null;
+function toast(msg){
+  var el = $("toast"); el.textContent = msg; el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(function(){ el.classList.remove("show"); }, 3200);
+}
+
+/* ---------------- normalisers ---------------- */
+function embedFromHtml(text){
+  if(!text) return null;
+  var m = text.match(/<iframe[^>]+src=["']([^"']+)["']/i);
+  if(m){
+    var src = m[1].replace(/&amp;/g, "&");
+    if(src.indexOf("//") === 0) src = "https:" + src;
+    return src;
+  }
+  var links = text.match(/href=["'][^"']+["']/gi) || [];
+  for(var i=0;i<links.length;i++){
+    var href = links[i].replace(/^href=["']|["']$/g, "").replace(/&amp;/g, "&");
+    var mm;
+    if((mm = href.match(/youtube\.com\/watch\?v=([\w-]{6,})/))) return "https://www.youtube.com/embed/" + mm[1];
+    if((mm = href.match(/youtu\.be\/([\w-]{6,})/))) return "https://www.youtube.com/embed/" + mm[1];
+    if((mm = href.match(/vimeo\.com\/(\d+)/))) return "https://player.vimeo.com/video/" + mm[1];
+  }
+  return null;
+}
+/* Many older APODs (esp. 1995-2001) have hdurl = a generic NASA
+ * "news-thumbnail.png" placeholder. The real picture is still linked in
+ * the article HTML (basic_html): <a href="REAL"> <IMG SRC="REAL">.
+ * Recover it from there. (Same logic as server.py.) */
+function isBadImageUrl(u){
+  if(!u || typeof u !== "string") return true;
+  var low = u.toLowerCase();
+  if(low.indexOf("news-thumbnail") >= 0 || low.indexOf("/placeholder") >= 0) return true;
+  if(low.indexOf("http://") !== 0 && low.indexOf("https://") !== 0) return true;
+  return false;
+}
+function canonicalAssetUrl(u){
+  if(!u) return null;
+  u = String(u).replace(/&amp;/g, "&").trim();
+  if(u.indexOf("//") === 0) u = "https:" + u;
+  else if(u.indexOf("http://") !== 0 && u.indexOf("https://") !== 0){
+    try{ u = new URL(u, "https://science.nasa.gov/apod/").href; }catch(e){}
+  }
+  if(u.indexOf("/dynamicimage/assets/") >= 0){
+    u = u.replace(/^https:\/\/assets\.science\.nasa\.gov\/dynamicimage\/assets\//, "https://assets.science.nasa.gov/content/dam/");
+    u = u.split("?")[0].split("#")[0];
+  }
+  return u;
+}
+function featuredOk(u){
+  u = canonicalAssetUrl(u);
+  if(isBadImageUrl(u)) return null;
+  if(u.indexOf("/cds/apod/") >= 0 || u.indexOf("assets.science.nasa.gov") >= 0 || u.indexOf("apod.nasa.gov/apod/image") >= 0) return u;
+  return null;
+}
+function featuredImageFromHtml(text){
+  if(!text) return null;
+  var m = text.match(/<a\s+href=["']([^"']+\.(?:jpe?g|png|gif))["'][^>]*>\s*<img[^>]+src=["']([^"']+)["']/i);
+  if(m) return featuredOk(m[1]) || featuredOk(m[2]);
+  var imgs = text.match(/<img[^>]+src=["'][^"']+["']/gi) || [];
+  for(var i=0;i<imgs.length;i++){
+    var mm = imgs[i].match(/src=["']([^"']+)["']/i);
+    if(mm){ var f = featuredOk(mm[1]); if(f) return f; }
+  }
+  var hrefs = text.match(/href=["'][^"']+\.(?:jpe?g|png|gif)["']/gi) || [];
+  for(var j=0;j<hrefs.length;j++){
+    var hm = hrefs[j].match(/href=["']([^"']+)["']/i);
+    if(hm){ var hf = featuredOk(hm[1]); if(hf) return hf; }
+  }
+  return null;
+}
+function looksLikeBig(u){
+  if(!u) return false;
+  var base = u.split("?")[0].split("/").pop().toLowerCase();
+  var tokens = ["_big","-big","big.","_large","-large","large.","highres","_hi."];
+  for(var i=0;i<tokens.length;i++) if(base.indexOf(tokens[i]) >= 0) return true;
+  return false;
+}
+function normalizeScience(d){
+  var media = (d.media_type || "image").toLowerCase();
+  var hd = d.hdurl ? canonicalAssetUrl(d.hdurl) : null;
+  var featured = featuredImageFromHtml(d.basic_html);
+  var image_url = null, hd_url = null, thumbnail_url = null, extracted = false;
+  if(media === "image"){
+    var display = (hd && !isBadImageUrl(hd)) ? hd : featured;
+    var full = display;
+    if(featured && !isBadImageUrl(featured)){
+      if(isBadImageUrl(hd)){ full = featured; extracted = true; }
+      else if(looksLikeBig(featured) && !looksLikeBig(hd)){ full = featured; }
+    }
+    image_url = display || full;
+    hd_url = full || display;
+    thumbnail_url = image_url;
+  }else{
+    thumbnail_url = (hd && !isBadImageUrl(hd)) ? hd : featured;
+    if(isBadImageUrl(hd) && featured) extracted = true;
+    hd_url = !isBadImageUrl(hd) ? hd : featured;
+  }
+  return {
+    date: d.date, title: d.title || "Untitled",
+    explanation_html: d.explanation || "",
+    credit_html: d.credit || d.copyright || "",
+    alt: d.alt || "",
+    media_type: media,
+    image_url: image_url,
+    hd_url: hd_url,
+    thumbnail_url: thumbnail_url,
+    page_url: d.permalink || d.url || "https://science.nasa.gov/apod/",
+    video_embed: media === "video" ? (embedFromHtml(d.basic_html) || embedFromHtml(d.explanation)) : null,
+    featured_image_extracted: extracted,
+    source: "science.nasa.gov"
+  };
+}
+function normalizeClassic(d){
+  var media = (d.media_type || "image").toLowerCase();
+  return {
+    date: d.date, title: d.title || "Untitled",
+    explanation_html: d.explanation || "",
+    credit_html: "",
+    alt: "",
+    media_type: media,
+    image_url: media === "image" ? (d.url || null) : null,
+    hd_url: d.hdurl || (media === "image" ? d.url : null),
+    thumbnail_url: d.thumbnail_url || d.hdurl || null,
+    page_url: "https://science.nasa.gov/apod/?date=" + isoToYYMMDD(d.date || ""),
+    video_embed: media === "video" ? d.url : null,
+    featured_image_extracted: false,
+    source: "api.nasa.gov"
+  };
+}
+
+/* ---------------- local cache ---------------- */
+function cacheGet(iso){
+  try{
+    var raw = localStorage.getItem(CACHE_PREFIX + iso);
+    if(!raw) return null;
+    var entry = JSON.parse(raw);
+    if(iso >= todayISO() && (Date.now() - entry.fetchedAt) > 3600000) return null; // today: 1h TTL
+    if(entry.data && entry.data.media_type !== "video" && isBadImageUrl(entry.data.image_url)) return null; // placeholder-era entry
+    return entry.data;
+  }catch(e){ return null; }
+}
+function cachePut(iso, data){
+  try{
+    localStorage.setItem(CACHE_PREFIX + iso, JSON.stringify({fetchedAt: Date.now(), data: data}));
+  }catch(e){
+    try{ // quota: drop a few old entries and retry once
+      var keys = [];
+      for(var i=0;i<localStorage.length;i++){
+        var k = localStorage.key(i);
+        if(k && k.indexOf(CACHE_PREFIX) === 0) keys.push(k);
+      }
+      keys.slice(0,5).forEach(function(k){ localStorage.removeItem(k); });
+      localStorage.setItem(CACHE_PREFIX + iso, JSON.stringify({fetchedAt: Date.now(), data: data}));
+    }catch(e2){ /* private mode etc. - caching is best-effort */ }
+  }
+}
+
+/* ---------------- API key ---------------- */
+function getUserKey(){ try{ return (localStorage.getItem(KEY_STORAGE) || "").trim(); }catch(e){ return ""; } }
+function setUserKey(k){
+  try{
+    if(k) localStorage.setItem(KEY_STORAGE, k); else localStorage.removeItem(KEY_STORAGE);
+  }catch(e){}
+}
+function refreshKeyStatus(){
+  var el = $("keyStatus"), k = getUserKey();
+  if(k){
+    el.textContent = "✓ A personal key is saved in this browser (used only for the api.nasa.gov fallback).";
+    el.className = "keystatus";
+  }else{
+    el.textContent = "No personal key saved — the keyless science.nasa.gov endpoint is being used.";
+    el.className = "keystatus warn";
+  }
+  $("keyInput").placeholder = k ? "A key is saved — paste a new one to replace it" : "Paste your NASA API key here";
+}
+
+/* ---------------- fetching ---------------- */
+function apodError(code, message){
+  var e = new Error(message); e.code = code; return e;
+}
+async function tryProxy(iso, force){
+  if(location.protocol !== "http:" && location.protocol !== "https:") throw apodError("skip","not-http");
+  var url = "/api/apod?date=" + encodeURIComponent(iso) + (force ? "&force=1" : "");
+  var res = await timeoutFetch(url, 8000, {cache:"no-store"});
+  var body = null;
+  try{ body = await res.json(); }catch(e){}
+  if(res.status === 404) throw apodError(404, "no_apod_for_date");
+  if(!res.ok || !body || !body.date) throw apodError(res.status || "proxy", "proxy failed");
+  body._cacheStatus = res.headers.get("X-Cache") || "";
+  return body;
+}
+async function tryScience(iso){
+  var url = "https://science.nasa.gov/wp-json/wp/v2/apod-basic/" + isoToYYMMDD(iso);
+  var res = await timeoutFetch(url, 10000, {headers:{"Accept":"application/json"}});
+  if(res.status === 404) throw apodError(404, "no_apod_for_date");
+  if(!res.ok) throw apodError(res.status, "science endpoint HTTP " + res.status);
+  var d = await res.json();
+  if(Array.isArray(d)) d = d[0];
+  if(!d || !d.date) throw apodError("bad", "unexpected response");
+  return normalizeScience(d);
+}
+async function tryClassic(iso){
+  var key = getUserKey() || "DEMO_KEY";
+  var url = "https://api.nasa.gov/planetary/apod?date=" + encodeURIComponent(iso) + "&thumbs=true&api_key=" + encodeURIComponent(key);
+  var res = await timeoutFetch(url, 10000, {headers:{"Accept":"application/json"}});
+  if(res.status === 429) throw apodError(429, "rate_limited");
+  if(!res.ok) throw apodError(res.status, "classic API HTTP " + res.status);
+  var d = await res.json();
+  if(!d || !d.date) throw apodError("bad", "unexpected response");
+  return normalizeClassic(d);
+}
+
+/* Returns {data, origin} where origin is: cache|proxy|science|classic|sample */
+async function fetchApod(iso, force){
+  if(!force){
+    var hit = cacheGet(iso);
+    if(hit) return {data: hit, origin: "cache"};
+  }
+  var lastErr = null;
+  try{
+    var via = await tryProxy(iso, force);
+    cachePut(iso, via);
+    return {data: via, origin: via._cacheStatus === "HIT" ? "proxy-cache" : (via._cacheStatus === "STALE" ? "proxy-stale" : "proxy")};
+  }catch(e){ lastErr = e; if(e.code === 404) throw e; }
+  try{
+    var sci = await tryScience(iso);
+    cachePut(iso, sci);
+    return {data: sci, origin: "science"};
+  }catch(e){ lastErr = e; if(e.code === 404) throw e; }
+  try{
+    var cla = await tryClassic(iso);
+    cachePut(iso, cla);
+    return {data: cla, origin: "classic"};
+  }catch(e){ lastErr = e; }
+  if(SAMPLES[iso]) return {data: SAMPLES[iso], origin: "sample"};
+  throw lastErr || apodError("offline", "offline");
+}
+
+/* ---------------- UI state ---------------- */
+var currentISO = null;
+var latestKnownISO = null;
+
+function setStatus(kind, text){
+  var pill = $("statusPill");
+  pill.className = "pill" + (kind ? " " + kind : "");
+  $("statusText").textContent = text;
+}
+function showNotice(html, kind){
+  var n = $("notice");
+  if(!html){ n.hidden = true; n.innerHTML = ""; return; }
+  n.hidden = false; n.className = "notice" + (kind ? " " + kind : "");
+  n.innerHTML = html;
+}
+function updateNavButtons(iso){
+  $("prevBtn").disabled = iso <= APOD_START;
+  var atToday = iso >= todayISO();
+  $("nextBtn").disabled = atToday;
+  var di = $("dateInput");
+  di.max = todayISO(); di.min = APOD_START;
+  if(di.value !== iso) di.value = iso;
+}
+
+function render(data, origin){
+  var iso = data.date;
+  currentISO = iso;
+  $("loading").hidden = true;
+  $("errorBox").hidden = true;
+  $("content").hidden = false;
+
+  $("dateBadge").textContent = fmtDate(iso);
+  $("titleEl").textContent = data.title;
+  $("mediaBadge").textContent = data.media_type === "video" ? "▶ Video" : "Image";
+  $("mediaBadge").className = "badge" + (data.media_type === "video" ? " vidb" : "");
+  $("sourceBadge").textContent =
+    origin === "sample" ? "Cached sample" :
+    origin === "cache" ? "Cached in your browser" :
+    origin === "proxy-cache" ? "Cached by viewer server" :
+    origin === "proxy-stale" ? "Cached copy (NASA unreachable)" :
+    "Live · " + (data.source || "NASA");
+
+  var frame = $("mediaFrame");
+  frame.innerHTML = "";
+  var imgSrc = data.image_url || data.hd_url;
+  if(data.media_type === "video"){
+    if(data.video_embed){
+      var ifr = document.createElement("iframe");
+      ifr.src = data.video_embed;
+      ifr.title = data.title;
+      ifr.setAttribute("allowfullscreen","");
+      ifr.setAttribute("loading","lazy");
+      ifr.setAttribute("referrerpolicy","strict-origin-when-cross-origin");
+      ifr.setAttribute("allow","accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture");
+      frame.appendChild(ifr);
+    }else{
+      var a = document.createElement("a");
+      a.className = "watch"; a.href = data.page_url; a.target = "_blank"; a.rel = "noopener";
+      a.innerHTML = "▶<br><strong>Watch this video on NASA</strong>";
+      frame.appendChild(a);
+      if(data.thumbnail_url || data.hd_url) frame.style.background = "#02040a";
+    }
+  }else if(imgSrc){
+    var fullUrl = !isBadImageUrl(data.hd_url) ? data.hd_url
+      : (!isBadImageUrl(data.image_url) ? data.image_url : data.page_url);
+    var link = document.createElement("a");
+    link.href = fullUrl; link.target = "_blank"; link.rel = "noopener";
+    link.title = "Open full-resolution image";
+    var img = document.createElement("img");
+    img.src = imgSrc; img.alt = data.alt || data.title; img.loading = "eager";
+    var fallbacks = [];
+    [data.image_url, data.hd_url, data.thumbnail_url].forEach(function(u){
+      if(u && !isBadImageUrl(u) && fallbacks.indexOf(u) < 0) fallbacks.push(u);
+    });
+    var fbIndex = 0;
+    img.onerror = function(){
+      fbIndex++;
+      if(fbIndex < fallbacks.length){ img.src = fallbacks[fbIndex]; }
+      else { img.onerror = null; img.alt = (data.alt || data.title) + " (image could not be loaded — open it on NASA)"; }
+    };
+    img.onload = function(){
+      if(img.naturalWidth){
+        var note = " · Full-size file: " + img.naturalWidth + "×" + img.naturalHeight + " px";
+        if(img.naturalWidth < 800) note += " — this is the complete original file from NASA's archive (early APODs were published small)";
+        var cap = $("altText");
+        if(cap && cap.textContent.indexOf("Full-size file:") < 0) cap.textContent += note;
+      }
+    };
+    link.appendChild(img);
+    frame.appendChild(link);
+  }
+  var capText = data.alt ? ("About this picture: " + data.alt) : "";
+  if(data.featured_image_extracted) capText += (capText ? " " : "") + "NASA's main image field for this older entry was a placeholder, so the original picture was recovered from the article page.";
+  $("altText").textContent = capText;
+
+  var expl = $("explEl");
+  expl.innerHTML = sanitizeHtml(stripExplLabel(data.explanation_html));
+  expl.classList.add("clamped");
+  $("moreBtn").textContent = "Read full explanation ▾";
+
+  var credit = sanitizeHtml(data.credit_html || "");
+  $("creditEl").innerHTML = credit ? ("<strong>Credit:</strong> " + credit) : "";
+
+  var hd = $("hdLink");
+  var hdTarget = data.page_url;
+  if(data.media_type === "image"){
+    hdTarget = !isBadImageUrl(data.hd_url) ? data.hd_url
+      : (!isBadImageUrl(data.image_url) ? data.image_url : data.page_url);
+  }
+  hd.href = hdTarget || data.page_url;
+  hd.innerHTML = data.media_type === "image"
+    ? ((data.hd_url && data.image_url && data.hd_url !== data.image_url) ? "🔭 View full resolution" : "🔭 Open full-size image")
+    : "▶ Open video on NASA";
+  $("pageLink").href = data.page_url || "https://science.nasa.gov/apod/";
+
+  setStatus(
+    origin === "sample" ? "sample" : (origin.indexOf("cache") >= 0 || origin.indexOf("stale") >= 0) ? "cached" : "",
+    origin === "sample" ? "Cached sample" :
+    origin === "cache" ? "From browser cache" :
+    origin === "proxy-cache" ? "Live · server cache" :
+    origin === "proxy-stale" ? "Live endpoint down · cached copy" :
+    "Live from NASA"
+  );
+
+  if(origin === "sample" || origin === "proxy-stale"){
+    showNotice("⚠ NASA&rsquo;s live endpoints could not be reached right now (rate limit, offline, or an upstream timeout). "
+      + "You&rsquo;re seeing a <strong>cached copy</strong> so the page is never blank. "
+      + "<a href=\"https://api.nasa.gov/\" target=\"_blank\" rel=\"noopener\">Add your own free NASA key</a> for an extra fallback line, then hit Retry.", "");
+  }else{
+    showNotice("");
+  }
+
+  updateNavButtons(iso);
+  try{
+    var url = new URL(location.href);
+    url.searchParams.set("date", iso);
+    history.replaceState(null, "", url.toString());
+  }catch(e){ /* file:// etc. */ }
+}
+
+function renderError(iso, err){
+  $("loading").hidden = true;
+  $("content").hidden = true;
+  var box = $("errorBox");
+  box.hidden = false;
+  var code = err && err.code;
+  var sampleToday = SAMPLES[todayISO()];
+  $("errorPrevBtn").classList.toggle("hidden", code !== 404);
+  $("errorSampleBtn").classList.toggle("hidden", !sampleToday || code === 404);
+  if(code === 404){
+    $("errorTitle").textContent = "No picture published for this date";
+    $("errorText").innerHTML = "NASA&rsquo;s APOD archive has a few gaps, and " + esc(fmtDate(iso)) +
+      " is one of them (or today&rsquo;s picture hasn&rsquo;t been published yet). Try the day before.";
+    setStatus("error", "No APOD for " + iso);
+  }else if(code === 429){
+    $("errorTitle").textContent = "Rate limited — too many requests";
+    $("errorText").innerHTML = "The classic api.nasa.gov <code>DEMO_KEY</code> allows only <strong>30 requests/hour and 50/day per IP</strong>, "
+      + "and that shared quota is exhausted. Wait a few minutes, or add your own free key "
+      + "(1,000 requests/hour) — it takes about a minute and stays in this browser only.";
+    setStatus("error", "Rate limited");
+  }else{
+    $("errorTitle").textContent = "Could not load (rate limit or offline)";
+    $("errorText").innerHTML = "None of NASA&rsquo;s endpoints answered just now — this is usually the shared <code>DEMO_KEY</code> "
+      + "rate limit, a connection problem, or a NASA upstream timeout. Your options: retry in a moment, "
+      + "add your own free key at <a href=\"https://api.nasa.gov/\" target=\"_blank\" rel=\"noopener\">api.nasa.gov</a>, and/or view today&rsquo;s cached picture below.";
+    setStatus("error", "Couldn&rsquo;t reach NASA");
+  }
+  showNotice("");
+}
+
+async function loadDate(iso, force){
+  if(!validISO(iso)) iso = todayISO();
+  if(iso < APOD_START) iso = APOD_START;
+  if(iso > todayISO()) iso = todayISO();
+  currentISO = iso;
+  updateNavButtons(iso);
+  $("content").hidden = true;
+  $("errorBox").hidden = true;
+  $("loading").hidden = false;
+  setStatus("loading", "Loading " + iso + "…");
+  try{
+    var r = await fetchApod(iso, !!force);
+    render(r.data, r.origin);
+    loadGallery(r.data.date);
+  }catch(e){
+    // If "today" simply isn't out yet, step back to the latest available day.
+    if(e && e.code === 404 && iso === todayISO() && daysBetween(APOD_START, iso) > 0){
+      var prev = addDaysISO(iso, -1);
+      try{
+        var r2 = await fetchApod(prev, false);
+        render(r2.data, r2.origin);
+        showNotice("Today&rsquo;s picture hasn&rsquo;t been published yet, so here is the latest available — <strong>" + esc(fmtDate(r2.data.date)) + "</strong>.", "info");
+        loadGallery(r2.data.date);
+        return;
+      }catch(e2){ /* fall through to the error box below */ }
+    }
+    renderError(iso, e);
+    loadGallery(iso);
+  }
+}
+
+/* ---------------- gallery ---------------- */
+var galleryToken = 0;
+async function loadGallery(aroundISO){
+  var token = ++galleryToken;
+  var grid = $("gallery");
+  grid.innerHTML = "";
+  $("galleryNote").textContent = "Loading the previous days…";
+  var dates = [];
+  for(var i=1;i<=6;i++){
+    var d = addDaysISO(aroundISO, -i);
+    if(d >= APOD_START) dates.push(d);
+  }
+  var results = await Promise.allSettled(dates.map(function(d){ return fetchApod(d, false); }));
+  if(token !== galleryToken) return; // user navigated meanwhile
+  var shown = 0;
+  results.forEach(function(res, idx){
+    if(res.status !== "fulfilled") return;
+    var data = res.value.data;
+    shown++;
+    var btn = document.createElement("button");
+    btn.type = "button"; btn.className = "gcard";
+    btn.setAttribute("aria-label", "Open picture for " + data.date + ": " + data.title);
+    var thumb = data.thumbnail_url || data.image_url || data.hd_url;
+    var thumbHtml = thumb
+      ? '<img loading="lazy" alt="" src="' + esc(thumb) + '" onerror="this.remove()">'
+      : "";
+    var play = data.media_type === "video" ? '<span class="play">▶</span>' : "";
+    btn.innerHTML = '<div class="thumb">' + thumbHtml + play + '</div>' +
+      '<div class="meta"><div class="d">' + esc(data.date) + '</div><div class="t">' + esc(data.title) + "</div></div>";
+    btn.addEventListener("click", function(){ loadDate(data.date, false); window.scrollTo({top:0, behavior:"smooth"}); });
+    grid.appendChild(btn);
+  });
+  $("galleryNote").textContent = shown
+    ? "Tap any picture to open it. Videos show their poster frame."
+    : "Previous days could not be loaded right now — the main picture above still works from cache where possible.";
+}
+
+/* ---------------- events ---------------- */
+$("prevBtn").addEventListener("click", function(){ if(currentISO) loadDate(addDaysISO(currentISO,-1), false); });
+$("nextBtn").addEventListener("click", function(){ if(currentISO) loadDate(addDaysISO(currentISO, 1), false); });
+$("todayBtn").addEventListener("click", function(){ loadDate(todayISO(), false); });
+$("dateInput").addEventListener("change", function(e){ if(validISO(e.target.value)) loadDate(e.target.value, false); });
+$("randomBtn").addEventListener("click", function(){
+  var span = daysBetween(APOD_START, todayISO());
+  var iso;
+  do{ iso = addDaysISO(APOD_START, Math.floor(Math.random() * (span + 1))); }while(iso === currentISO);
+  loadDate(iso, false);
+});
+$("retryBtn").addEventListener("click", function(){ if(currentISO) loadDate(currentISO, true); });
+$("errorPrevBtn").addEventListener("click", function(){ if(currentISO) loadDate(addDaysISO(currentISO,-1), false); });
+$("errorSampleBtn").addEventListener("click", function(){
+  var s = SAMPLES[todayISO()];
+  if(s){ render(s, "sample"); loadGallery(s.date); }
+});
+$("moreBtn").addEventListener("click", function(){
+  var expl = $("explEl");
+  var clamped = expl.classList.toggle("clamped");
+  this.textContent = clamped ? "Read full explanation ▾" : "Show less ▴";
+});
+$("copyBtn").addEventListener("click", async function(){
+  var url = location.href;
+  try{ await navigator.clipboard.writeText(url); toast("🔗 Link copied: " + url); }
+  catch(e){ toast(url); }
+});
+
+var keyPanel = $("keyPanel");
+function toggleKeyPanel(forceOpen){
+  var open = typeof forceOpen === "boolean" ? forceOpen : keyPanel.hidden;
+  keyPanel.hidden = !open;
+  $("keyBtn").setAttribute("aria-expanded", open ? "true" : "false");
+  if(open){ refreshKeyStatus(); $("keyInput").focus(); }
+}
+$("keyBtn").addEventListener("click", function(){ toggleKeyPanel(); });
+$("errorKeyBtn").addEventListener("click", function(){
+  toggleKeyPanel(true);
+  keyPanel.scrollIntoView({behavior:"smooth", block:"center"});
+});
+$("saveKeyBtn").addEventListener("click", async function(){
+  var v = $("keyInput").value.trim();
+  if(v.length < 8){ toast("That doesn’t look like a NASA key yet — paste the key from your email."); return; }
+  setUserKey(v);
+  $("keyInput").value = "";
+  refreshKeyStatus();
+  toast("✓ Key saved in this browser only. Testing it against api.nasa.gov…");
+  try{
+    var res = await timeoutFetch("https://api.nasa.gov/planetary/apod?api_key=" + encodeURIComponent(v), 10000);
+    if(res.ok) toast("✓ Your key works (1,000 requests/hour). The viewer still prefers the keyless endpoint and uses your key only as a fallback.");
+    else if(res.status === 429) toast("Your key was accepted but is rate-limited right now — it will reset within the hour.");
+    else toast("NASA responded HTTP " + res.status + " for that key — double-check you copied it fully from your email.");
+  }catch(e){
+    toast("Saved locally. Couldn’t reach api.nasa.gov just now to test it (offline?).");
+  }
+});
+$("removeKeyBtn").addEventListener("click", function(){
+  setUserKey("");
+  $("keyInput").value = "";
+  refreshKeyStatus();
+  toast("Saved key removed from this browser.");
+});
+
+document.addEventListener("keydown", function(e){
+  var tag = (e.target && e.target.tagName) || "";
+  if(tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+  if(e.key === "ArrowLeft" && currentISO){ loadDate(addDaysISO(currentISO,-1), false); }
+  else if(e.key === "ArrowRight" && currentISO){ loadDate(addDaysISO(currentISO, 1), false); }
+  else if(e.key === "r" || e.key === "R"){ $("randomBtn").click(); }
+  else if(e.key === "t" || e.key === "T"){ loadDate(todayISO(), false); }
+});
+
+/* ---------------- starfield ---------------- */
+(function(){
+  var cv = $("stars"), ctx = cv.getContext("2d");
+  var stars = [], dpr = Math.min(window.devicePixelRatio || 1, 2);
+  var reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function resize(){
+    cv.width = innerWidth * dpr; cv.height = innerHeight * dpr;
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    stars = [];
+    var n = Math.min(220, Math.floor(innerWidth * innerHeight / 9000));
+    for(var i=0;i<n;i++) stars.push({x:Math.random()*innerWidth, y:Math.random()*innerHeight, r:Math.random()*1.4+0.3, p:Math.random()*Math.PI*2, s:0.4+Math.random()*1.2});
+    draw(0);
+  }
+  function draw(t){
+    ctx.clearRect(0,0,innerWidth,innerHeight);
+    for(var i=0;i<stars.length;i++){
+      var st = stars[i];
+      var a = reduce ? 0.75 : 0.35 + 0.4 * Math.abs(Math.sin(t*0.001*st.s + st.p));
+      ctx.globalAlpha = a;
+      ctx.fillStyle = "#dbeafe";
+      ctx.beginPath(); ctx.arc(st.x, st.y, st.r, 0, 6.2832); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    if(!reduce) requestAnimationFrame(draw);
+  }
+  addEventListener("resize", resize);
+  resize();
+  if(!reduce) requestAnimationFrame(draw);
+})();
+
+/* ---------------- init ---------------- */
+(function init(){
+  refreshKeyStatus();
+  var params = new URLSearchParams(location.search);
+  var initial = params.get("date");
+  if(!validISO(initial) || initial < APOD_START || initial > todayISO()) initial = todayISO();
+  loadDate(initial, false);
+})();
+</script>
+</body>
+</html>
